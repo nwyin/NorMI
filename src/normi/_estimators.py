@@ -25,6 +25,8 @@ from normi._cpu import (
 
 from normi._typing import (  # noqa: WPS436
     ArrayLikeFloat,
+    ArrayLikePositiveInt,
+    BackendString,
     Float,
     Float2DArray,
     FloatArray,
@@ -37,7 +39,6 @@ from normi._typing import (  # noqa: WPS436
     NormString,
     PositiveInt,
     PositiveMatrix,
-    ArrayLikePositiveInt,
 )
 
 
@@ -65,10 +66,12 @@ class NormalizedMI(BaseEstimator):
         - `'kraskov'` no normalization
     k : int, default=5
         Number of nearest neighbors to use in $k$-nn estimator.
-    n_jobs; int, default=-1
+    n_jobs : int, default=-1
         Number of jobs to use, `-1` uses as many as cores are available.
     verbose : bool, default=True
         Setting verbose mode.
+    backend : str, default='cpu'
+        Computation backend: `'cpu'`, `'gpu'`, or `'auto'`.
 
     Attributes
     ----------
@@ -109,6 +112,7 @@ class NormalizedMI(BaseEstimator):
         k: PositiveInt = 5,
         n_jobs: Int = -1,
         verbose: bool = True,
+        backend: BackendString = 'cpu',
     ):
         """Initialize NormalizedMI class."""
         self.n_dims: Union[ArrayLikePositiveInt, PositiveInt] = n_dims
@@ -117,6 +121,7 @@ class NormalizedMI(BaseEstimator):
         self.k: PositiveInt = k
         self.verbose: bool = verbose
         self.n_jobs: Int = n_jobs
+        self.backend: BackendString = backend
 
     @beartype
     def fit(
@@ -278,6 +283,20 @@ class NormalizedMI(BaseEstimator):
         X: List[Float2DArray],
     ) -> Tuple[PositiveMatrix, FloatMatrix, FloatMatrix, FloatMatrix]:
         """Estimate the mutual information and entropies matrices."""
+        backend = self.backend
+        if backend in ('gpu', 'auto'):
+            from normi._gpu import is_gpu_available, kraskov_matrix_gpu
+
+            if backend == 'auto':
+                backend = 'gpu' if is_gpu_available() else 'cpu'
+            if backend == 'gpu':
+                return kraskov_matrix_gpu(
+                    X,
+                    n_neighbors=self.k,
+                    invariant_measure=self.invariant_measure,
+                    verbose=self.verbose,
+                )
+
         return _kraskov_matrix_cpu(
             X_list=X,
             n_neighbors=self.k,

@@ -38,6 +38,9 @@ dependencies = [
     "scikit-learn>=1.0.0",
 ]
 
+[project.optional-dependencies]
+gpu = ["cupy-cuda12x>=13.0.0"]
+
 [project.scripts]
 normi = "normi.__main__:main"
 
