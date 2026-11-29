@@ -3,6 +3,7 @@
 
 __all__ = ['NormalizedMI']
 
+BACKENDS = {'cpu', 'gpu', 'auto'}
 NORMS = {'joint', 'geometric', 'arithmetic', 'min', 'max'}
 INVMEASURES = {
     'radius',

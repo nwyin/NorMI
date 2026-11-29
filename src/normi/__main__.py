@@ -9,7 +9,7 @@ All rights reserved.
 import click
 import numpy as np
 
-from normi import INVMEASURES, NORMS, NormalizedMI, __version__
+from normi import BACKENDS, INVMEASURES, NORMS, NormalizedMI, __version__
 from normi._utils import savetxt
 
 # setup matplotlibs rcParam
@@ -90,6 +90,13 @@ Copyright (c) 2023, Daniel Nagel
     ),
 )
 @click.option(
+    '--backend',
+    default='cpu',
+    show_default=True,
+    type=click.Choice(sorted(BACKENDS), case_sensitive=False),
+    help='Computation backend ("cpu", "gpu", or "auto").',
+)
+@click.option(
     '-v',
     '--verbose',
     is_flag=True,
@@ -102,6 +109,7 @@ def main(
     inv_measure,
     n_dims,
     precision,
+    backend,
     verbose,
 ):
     # load file
@@ -116,6 +124,7 @@ def main(
         invariant_measure=inv_measure,
         verbose=verbose,
         n_dims=n_dims,
+        backend=backend.lower(),
     )
     if verbose:
         click.echo('~~~ Fit class')
