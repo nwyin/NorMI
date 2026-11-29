@@ -12,12 +12,16 @@ __all__ = ['NormalizedMI']  # noqa: WPS410
 import numpy as np
 from beartype import beartype
 from beartype.typing import Callable, List, Optional, Tuple, Union
-from scipy.spatial import KDTree
-from scipy.special import digamma
 from sklearn.base import BaseEstimator
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils.validation import check_is_fitted
-from tqdm import tqdm
+
+from normi._cpu import (
+    _build_marginal_cache,
+    _estimate_pair_cpu,
+    _kraskov_matrix_cpu,
+    _resolve_n_workers,
+)
 
 from normi._typing import (  # noqa: WPS436
     ArrayLikeFloat,
@@ -274,41 +278,14 @@ class NormalizedMI(BaseEstimator):
         X: List[Float2DArray],
     ) -> Tuple[PositiveMatrix, FloatMatrix, FloatMatrix, FloatMatrix]:
         """Estimate the mutual information and entropies matrices."""
-        mi: PositiveMatrix = np.empty(  # noqa: WPS317
-            (self._n_features, self._n_features),
-            dtype=self._dtype,
+        return _kraskov_matrix_cpu(
+            X_list=X,
+            n_neighbors=self.k,
+            invariant_measure=self.invariant_measure,
+            n_jobs=self.n_jobs,
+            verbose=self.verbose,
+            scale_fn=_scale_nearest_neighbor_distance,
         )
-        hxy: FloatMatrix = np.empty_like(mi)
-        hx: FloatMatrix = np.empty_like(mi)
-        hy: FloatMatrix = np.empty_like(mi)
-
-        pb = tqdm(
-            total=int(self._n_features * (self._n_features - 1) / 2),
-            disable=not self.verbose,
-            desc='NMI Estimation',
-        )
-
-        for idx_i, xi in enumerate(X):
-            mi[idx_i, idx_i] = 1
-            hxy[idx_i, idx_i] = 1
-            hx[idx_i, idx_i] = 1
-            hy[idx_i, idx_i] = 1
-            for idx_j, xj in enumerate(X[idx_i + 1 :], idx_i + 1):
-                mi_ij, hxy_ij, hx_ij, hy_ij = kraskov_estimator(
-                    xi,
-                    xj,
-                    n_neighbors=self.k,
-                    invariant_measure=self.invariant_measure,
-                    n_jobs=self.n_jobs,
-                )
-                mi[idx_i, idx_j] = mi[idx_j, idx_i] = mi_ij
-                hxy[idx_i, idx_j] = hxy[idx_j, idx_i] = hxy_ij
-                hx[idx_i, idx_j] = hx[idx_j, idx_i] = hx_ij
-                hy[idx_i, idx_j] = hy[idx_j, idx_i] = hy_ij
-
-                pb.update()
-
-        return mi, hxy, hx, hy
 
 
 @beartype
@@ -412,63 +389,15 @@ def kraskov_estimator(
            information". Phys. Rev. E 69, 2004.
 
     """
-    n_samples: int
-    dx: int
-    dy: int
-    n_samples, dx = x.shape
-    _, dy = y.shape
-    xy = np.hstack((x, y))
-
-    kdtree_kwargs = {'p': np.inf, 'workers': n_jobs}
-
-    # Here we rely on NearestNeighbors to select the fastest algorithm.
-    tree = KDTree(xy)
-    radii: FloatArray = tree.query(
-        xy,
-        k=n_neighbors + 1,
-        **kdtree_kwargs,
-    )[0][:, 1:]  # neglect self count
-    # take next smaller radii
-    radii: FloatArray = np.nextafter(radii[:, -1], 0)
-
-    # enforce to be strictly larger than 0
-    radii: FloatArray = np.where(
-        radii == 0,
-        np.finfo(radii.dtype).resolution,
-        radii,
-    )
-
-    nx: FloatArray
-    ny: FloatArray
-    nx, ny = [
-        KDTree(z).query_ball_point(
-            z,
-            r=radii,
-            return_length=True,
-            **kdtree_kwargs,
-        )
-        - 1  # fix self count
-        for z in (x, y)
-    ]
-
-    # scale radiis
-    radii = _scale_nearest_neighbor_distance(
+    marginals = _build_marginal_cache([x, y])
+    workers = _resolve_n_workers(n_jobs)
+    return _estimate_pair_cpu(
+        marg_i=marginals[0],
+        marg_j=marginals[1],
+        n_neighbors=int(n_neighbors),
         invariant_measure=invariant_measure,
-        n_dims=(dx + dy),
-        radii=radii,
-    )
-
-    digamma_N: Float = digamma(n_samples)
-    digamma_k: Float = digamma(n_neighbors)
-    digamma_nx: Float = np.mean(digamma(nx + 1))
-    digamma_ny: Float = np.mean(digamma(ny + 1))
-    mean_log_eps: Float = np.mean(np.log(radii))
-
-    return (
-        np.max([digamma_N + digamma_k - digamma_nx - digamma_ny, 0]),  # mi
-        digamma_N - digamma_k + (dx + dy) * mean_log_eps,  # hxy
-        digamma_N - digamma_nx + dx * mean_log_eps,  # hx
-        digamma_N - digamma_ny + dy * mean_log_eps,  # hy
+        workers=workers,
+        scale_fn=_scale_nearest_neighbor_distance,
     )
 
 
