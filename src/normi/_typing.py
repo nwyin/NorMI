@@ -14,7 +14,7 @@ import numpy as np
 from beartype.typing import List, Union
 from beartype.vale import Is, IsAttr, IsEqual
 
-from normi import INVMEASURES, NORMS
+from normi import BACKENDS, INVMEASURES, NORMS
 
 try:  # for python <= 3.8 use typing_extensions
     from beartype.typing import Annotated
@@ -63,6 +63,7 @@ IsLessThanOne = Is[lambda arr: bool(np.all(arr <= 1))]
 IsMatrix = Is[lambda arr: arr.shape[0] == arr.shape[1]]
 IsNormString = Is[lambda val: val in NORMS]
 IsInvMeasureString = Is[lambda val: val in INVMEASURES]
+IsBackendString = Is[lambda val: val in BACKENDS]
 IsPositive = Is[lambda arr: bool(np.all(np.asarray(arr) >= 0))]
 IsStrictlyPositive = Is[lambda arr: bool(np.all(np.asarray(arr) > 0))]
 IsSymmetric = Is[lambda arr: _allclose(arr, arr.T)]
@@ -71,6 +72,7 @@ IsSymmetric = Is[lambda arr: _allclose(arr, arr.T)]
 # String (enum-type) datatypes
 NormString = Annotated[str, IsNormString]
 InvMeasureString = Annotated[str, IsInvMeasureString]
+BackendString = Annotated[str, IsBackendString]
 
 # scalar datatypes
 PositiveInt = Annotated[
